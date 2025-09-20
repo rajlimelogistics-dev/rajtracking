@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Vehicle Live Share</title>
+  <style>
+    body{font-family:sans-serif;margin:0;padding:20px;background:#f6f7fb;}
+    .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.4)}
+    .card{background:#fff;padding:20px;border-radius:10px;min-width:260px;box-shadow:0 6px 20px rgba(0,0,0,0.12)}
+    button{padding:8px 12px;border-radius:8px;border:1px solid #ddd;background:#fff;cursor:pointer}
+    .controls{display:flex;gap:8px;align-items:center}
+    .status{margin-top:12px;font-size:0.95rem}
+  </style>
+</head>
+<body>
+  <h2>Vehicle Live Share</h2>
+
+  <div id="mainUI">
+    <div class="controls">
+      <button id="startBtn">Start / Open Flow</button>
+      <button id="stopBtn" disabled>Stop / Arrived</button>
+    </div>
+    <div class="status" id="status">Not tracking</div>
+  </div>
+
+  <!-- Language Modal -->
+  <div id="langModal" class="modal" style="display:none">
+    <div class="card">
+      <div><strong>Select language / भाषा चुनें</strong></div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button id="langEn">English</button>
+        <button id="langHi">हिन्दी</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vehicle Modal -->
+  <div id="vehModal" class="modal" style="display:none">
+    <div class="card">
+      <div><strong>Enter vehicle number</strong></div>
+      <div style="margin-top:12px">
+        <input id="vehInput" placeholder="e.g. MH12AB1234" style="width:220px;padding:8px;border-radius:6px;border:1px solid #ccc" />
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button id="vehOk">Start</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const BACKEND_URL = "https://script.google.com/macros/s/AKfycbwVtyJB-bXuV4zpyy9GQ7JG8oxXrNKzzhRhiPyTAJcj0-WSVOhUlO-3GeKBYEqIBJlA/exec"; // paste Apps Script web app URL
+const MIN_SEND_INTERVAL_MS = 5000;
+let token = null;
+let vehicle = '';
+let watchId = null;
+let lastSentAt = 0;
+
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const langModal = document.getElementById('langModal');
+const vehModal = document.getElementById('vehModal');
+const langEn = document.getElementById('langEn');
+const langHi = document.getElementById('langHi');
+const vehOk = document.getElementById('vehOk');
+const vehInput = document.getElementById('vehInput');
+
+function setStatus(s){ statusEl.textContent = s }
+function showLangModal(){ langModal.style.display='flex' }
+function hideLangModal(){ langModal.style.display='none' }
+function showVehModal(){ vehModal.style.display='flex' }
+function hideVehModal(){ vehModal.style.display='none' }
+
+startBtn.addEventListener('click', ()=> {
+  token = new URLSearchParams(window.location.search).get('token') || prompt('Enter token:');
+  showLangModal();
+});
+langEn.addEventListener('click', ()=>{ hideLangModal(); showVehModal(); });
+langHi.addEventListener('click', ()=>{ hideLangModal(); showVehModal(); });
+
+vehOk.addEventListener('click', ()=>{
+  vehicle = vehInput.value.trim();
+  if(!vehicle){ alert('Enter vehicle number'); return; }
+  hideVehModal();
+  requestPermissionAndStart();
+});
+
+function requestPermissionAndStart(){
+  if(!navigator.geolocation){ alert('No GPS support'); return; }
+  navigator.geolocation.getCurrentPosition((pos)=>{
+    setStatus('Permission granted. Tracking...');
+    startWatch();
+    stopBtn.disabled = false;
+  }, (err)=>{ alert('GPS error: '+err.message); });
+}
+
+function sendUpdate(coords, arrived=false){
+  const payload = new URLSearchParams({
+    token, vehicle,
+    lat: coords.latitude, lon: coords.longitude,
+    accuracy: coords.accuracy, speed: coords.speed, heading: coords.heading,
+    arrived: arrived?'true':'false'
+  });
+  fetch(BACKEND_URL, {method:'POST',body:payload,headers:{'Content-Type':'application/x-www-form-urlencoded'}})
+    .then(r=>r.json()).then(resp=>{ if(resp.status==='ok') setStatus(`Tracking ${vehicle}...`) });
+}
+
+function startWatch(){
+  watchId = navigator.geolocation.watchPosition((pos)=>{
+    const now = Date.now();
+    if(now - lastSentAt > MIN_SEND_INTERVAL_MS){
+      sendUpdate(pos.coords,false);
+      lastSentAt = now;
+    }
+  }, (err)=> setStatus('GPS error: '+err.message), {enableHighAccuracy:true});
+}
+
+stopBtn.addEventListener('click', ()=>{
+  if(watchId){ navigator.geolocation.clearWatch(watchId); }
+  navigator.geolocation.getCurrentPosition(pos=> sendUpdate(pos.coords,true));
+  setStatus('Stopped / Arrived');
+  stopBtn.disabled = true;
+});
+</script>
+</body>
+</html>
